@@ -144,8 +144,8 @@ def secondary_observables(result, tlist, N, L, J, observables):
 
 
     #Average entropy
-    if "entropy_rho1" in observables:
-        N_steady = int(N_times/2)
+    if "entropy_rho1" in observables or "average_entanglement" in observables:
+        N_steady = int(N_times/5)
         ent = result["entropy_rho1"]
         ent_steady = ent[N_steady:N_times]
         out["average_entanglement"] = np.mean(ent_steady)
@@ -161,21 +161,28 @@ def secondary_observables(result, tlist, N, L, J, observables):
 
  
 #Plots
-def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_position=False):
+def plots(tlist, res, N, L, J, probed_n=None, draw=None, titles=True, figure_position=False, font_sizes=None):
     """tlist: time array;
     res: result dictionary;
     N: number of particles;
     L: number of sites;
-    draw: list of strings, tells what to draw:
-    position: Expected positions of the N particles
-    sites_occupations: Probability of occupation of each site for each particle
-    eigen_probs: Probability of energy eigenstates for each particle
-    probed_site_occ: Expected total occupation of central site
-    probed_site_particles: Probability of each particle to be in the probed site
-    parity: even and odd space decomposition for each particle	
+    draw: list of strings, tells what figures to draw
+    title: shows figure titles if True
+    figure_position: if True, puts the figures in a certain part of the screen (useful when using Linux, that spreads figures around)
+    font_sizes: specifies font sizes; if None, default
     """
     N_times = len(tlist)
+    energies = energy_eigs(L)
+    ct = int(L/2)
 
+    #Rescales tlist, in case J is different from 1
+    tlist = J*tlist
+
+    if draw==None:
+        draw = ["position", "site_probabilities", "sites_occupations", "eigen_probs", "probed_site_particles", "probed_site_occ",
+		 "energy", "parity", "entropy_rho1", "bosonicness", "symmetries", "center_current"]
+
+    
     def newfig(x=50,y=50,h=700, b=525):    #horizontal and vertical positions, height and base size of the figures
         fig = plt.figure()
         if figure_position==True:
@@ -183,15 +190,69 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
             #This is useful when plotting with Linux, that otherwise scatters figures
             #around. If False, then the default positioning is used
         return fig
-	
-    if draw==None:
-        draw = ["position", "site_probabilities", "sites_occupations", "eigen_probs", "probed_site_particles", "probed_site_occ",
-		 "energy", "parity", "entropy_rho1", "bosonicness", "symmetries", "center_current"]
-	
+
+    #Detault font sizes
+    _fs_default = {
+        "title": 15,
+        "axes": 13,     # xlabel/ylabel
+        "ticks": 10,
+        "legend": 10,
+        "text": 13,     # plt.text / ax.text
+        "cbar": 12,     # colorbar label
+    }
+    fs = dict(_fs_default)
+    
+    #Setting custom font sizes if given
+    if font_sizes is not None:
+        if not isinstance(font_sizes, dict):
+            raise TypeError("font_sizes must be a dict or None.")
+        unknown_entry = set(font_sizes) - set(_fs_default)
+        if unknown_entry:
+            raise ValueError(f"Unknown font_sizes keys: {sorted(unknown_entry)}. "
+                             f"Allowed: {sorted(_fs_default)}")
+        #If no mistake, this updates the font size with the custom one
+        fs.update(font_sizes)
+    
+    def _style_current_axes():
+        """Apply tick/label sizes to current axes (plt.gca())."""
+        ax = plt.gca()
+        ax.tick_params(axis="both", which="both", labelsize=fs["ticks"])
+        return ax
+
+    #Custom labels and titles with given font sizes
+    def _xlabel(s):
+        plt.xlabel(s, fontsize=fs["axes"])
+        _style_current_axes()
+
+    def _ylabel(s):
+        plt.ylabel(s, fontsize=fs["axes"])
+        _style_current_axes()
+
+    def _xlabel_ax(ax, s):
+        ax.set_xlabel(s, fontsize=fs["axes"])
+        ax.tick_params(axis="both", which="both", labelsize=fs["ticks"])
+
+    def _ylabel_ax(ax, s):
+        ax.set_ylabel(s, fontsize=fs["axes"])
+        ax.tick_params(axis="both", which="both", labelsize=fs["ticks"])
+
+    def _text(s):
+        plt.text(s, fontsize=fs["text"])
+        _style_current_axes()
+
+    def _title(s):
+        plt.title(s, fontsize=fs["title"])
+        _style_current_axes()
+
+    def _legend(*args, **kwargs):
+        kwargs.setdefault("fontsize", fs["legend"])
+        plt.legend(*args, **kwargs)
+        _style_current_axes()
+    
 	
     part_colors = ['r','b','g','k', 'm', 'c']
 	
-    energies = energy_eigs(L)
+    
 	
     if "position" in draw or "positions" in draw:
         legend = []
@@ -199,21 +260,24 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
         for n in range(1,N+1):
             plt.plot(tlist, res[f"x{n}"], part_colors[n-1])
             legend.append(f"Particle {n}")
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$\langle x\rangle(t)$")
+        _xlabel(r"$Jt$")
+        _ylabel(r"$\langle x\rangle(t)$")
         plt.ylim([0.9,L])
-        plt.legend(legend)
-
+        if N>1:
+            _legend(legend)
+        plt.tight_layout()
+            
 
     #Standard deviation of the position (spread of the wavepacket)
     if "spread" in draw:
         for n in range(1,N+1):
             newfig()
             plt.plot(tlist, res[f"sigma{n}"])
-            plt.xlabel(r"$Jt$")
-            plt.ylabel(r"$\sigma_x$")
+            _xlabel(r"$Jt$")
+            _ylabel(r"$\sigma_x$")
             if titles==True:
-                plt.title(f"Standard deviation of the position for particle {n}")
+                _title(f"Standard deviation of the position for particle {n}")
+            plt.tight_layout()
     
 	
     if "sites_probabilities" in draw:
@@ -222,11 +286,12 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
             newfig()
             for k in range(L):
                 plt.plot(tlist, p_fock[k])
-            plt.legend(range(1,L+1))
-            plt.xlabel(r"$Jt$")
-            plt.ylabel(r"$p_n(t)$")
+            _legend(range(1,L+1))
+            _xlabel(r"$Jt$")
+            _ylabel(r"$p_n(t)$")
             if titles==True:
-                plt.title(f"Site occupation probabilities for particle {n}")
+                _title(f"Site occupation probabilities for particle {n}")
+            plt.tight_layout()
 	
 	
     if "sites_occupations" in draw:
@@ -234,23 +299,28 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
         for l in range(L):
             p_occ = res[f"site_occ{l}"]
             plt.plot(tlist, p_occ[0])
-        plt.legend(range(1,L+1))
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$\langle N_{site}\rangle(t)$")
+        _legend(range(1,L+1))
+        _xlabel(r"$Jt$")
+        _ylabel(r"$\langle N_{site}\rangle(t)$")
+        plt.tight_layout()
         if titles==True:
-            plt.title("Total occupation of each lattice site")
+            _title("Total occupation of each lattice site")
+        plt.tight_layout()
 	
 	
     if "eigenstates_occupations" in draw:
         newfig()
+        legend = []
         for l in range(L):
             p_occ = res[f"eigen_occ{l}"]
             plt.plot(tlist, p_occ[0])
-        plt.legend(range(1,L+1))
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$\langle N_{eig}\rangle(t)$")
+            legend.append(fr"$|E_{l+1}\rangle$")
+        _legend(legend)
+        _xlabel(r"$Jt$")
+        _ylabel(r"$\langle N_{eig}\rangle(t)$")
         if titles==True:
-            plt.title("Total occupation of each energy eigenstate")
+            _title("Total occupation of each energy eigenstate")
+        plt.tight_layout()
 	
 	
     if "eigen_probs" in draw or "eigenstates_probs" in draw or "prob_eigs" in draw or "P_eig" in draw:
@@ -264,12 +334,12 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
                 else:
                     plt.plot(tlist, p_eig[k], '--')
                 legend.append(fr"$|E_{k+1}\rangle$")
-            plt.legend(legend)
-            plt.xlabel(r"$Jt$")
-            plt.ylabel(r"$p_{|E_k\rangle}(t)$")
-            #plt.legend(energies)
+            _legend(legend, loc="right")
+            _xlabel(r"$Jt$")
+            _ylabel("Probability")
             if titles==True:
-                plt.title(f"Energy eigenstates probabilities for particle {n}")
+                _title(f"Energy eigenstates probabilities for particle {n}")
+            plt.tight_layout()
 				
     
 	
@@ -280,11 +350,13 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
             p_fock = res[f"P_fock{n}"]
             plt.plot(tlist, p_fock[probed_n], part_colors[n-1])
             legend.append(f"Particle {n}")
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$p_{probed}^{(n)}(t)$")
-        plt.legend(legend)
+        _xlabel(r"$Jt$")
+        _ylabel(r"$p_{probed}^{(n)}(t)$")
+        _legend(legend)
+        plt.tight_layout()
         if titles==True:
-            plt.title("Probability of being in the probed site for each particle")
+            _title("Probability of being in the probed site for each particle")
+        plt.tight_layout()
 		
 
 
@@ -292,11 +364,16 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
         newfig()
         legend = []
         plt.plot(tlist, res["occ_probed"])
-        plt.xlabel(r"Jt")
-        plt.ylabel(r"$\langle N_{probed}\rangle$")
+        plt.tight_layout()
+        _xlabel(r"$Jt$")
+        if probed_n==ct:
+            _ylabel(r"$\langle N_c\rangle$")
+        else:
+            _ylabel(rf"$\langle N_{probed_n+1}\rangle$")
         plt.ylim([-0.05,N*1.05])
         if titles==True:
-            plt.title("Occupation of the probed site")
+            _title("Occupation of the probed site")
+        plt.tight_layout()
     
 	
     #Draws occupation number superimposed to parity
@@ -306,22 +383,24 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
             ax1 = fig.add_subplot(111)
             line1, = ax1.plot(tlist, res[f"even{n}"], 'r', label="Even subspace")
             line2, = ax1.plot(tlist, res[f"odd{n}"], 'g--', label="Odd subspace")
-            ax1.set_xlabel(r"$Jt$")
             ax1.set_ylim([-0.05,1.05])
-            ax1.set_ylabel("Subspace probability")
+            _xlabel(r"$Jt$")
+            _ylabel("Subspace probability")
+            
 
             ax2 = ax1.twinx()
-            line3, = ax2.plot(tlist, res["occ_probed"], 'k', lw=0.8, label="Occupation of the probed site")
-            ax2.set_ylabel("Occupation")
+            line3, = ax2.plot(tlist, res["occ_probed"], 'k', lw=0.8, label="Probed site occupation")
+            #ax2.set_ylabel("Occupation")
+            _ylabel("Occupation")
             ax2.set_ylim([-0.05*N, 1.05*N])
 
             lines = [line1, line2, line3]
             labels = [l.get_label() for l in lines]
-            ax2.legend(lines, labels, loc=[0.47,0.6])
-            #ax2.legend(lines, labels, loc="best")
+            _legend(lines, labels, loc="right")
 
             if titles==True:
-                plt.title(f"Parity and occupation of the probed site for particle {n}")
+                _title(f"Parity and occupation of the probed site for particle {n}")
+            plt.tight_layout()
             
 	
 	
@@ -329,10 +408,11 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
         for n in range(1,N+1):
             newfig()
             plt.plot(tlist, res[f"energy{n}"])
-            plt.xlabel(r"$Jt$")
-            plt.ylabel(fr"$\langle E_{n} (t) \rangle $")
+            _xlabel(r"$Jt$")
+            _ylabel(fr"$\langle E_{n} (t) \rangle $")
             if titles==True:
-                plt.title(f"Energy of particle {n}")
+                _title(f"Energy of particle {n}")
+            plt.tight_layout()
 		
 		
 		
@@ -342,52 +422,65 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
             plt.plot(tlist, res[f"even{n}"], 'r')
             plt.plot(tlist, res[f"odd{n}"], 'g--')
             plt.ylim([-0.05,1.05])
-            plt.xlabel(r"$Jt$")
-            plt.ylabel("Probability")
-            plt.legend([f"Even subspace (particle {n})", f"Odd subspace (particle {n})"])
-            #plt.legend(["Even subspace (100 trajectories)", "Odd subspace (100 trajectories)"])
+            _xlabel(r"$Jt$")
+            _ylabel("Probability")
+            _legend([f"Even subspace (particle {n})", f"Odd subspace (particle {n})"])
+            plt.tight_layout()
 	
 	
     if "parity_op" in draw:
         for n in range(1,N+1):
             newfig()
             plt.plot(tlist, res[f"Parity_op{n}"])
-            plt.xlabel(r"$Jt$")
-            plt.ylabel(r"$\langle \Pi\rangle$")
+            _xlabel(r"$Jt$")
+            _ylabel(r"$\langle \Pi\rangle$")
             if titles==True:
-                plt.title(f"Parity of particle {n}")
-	
+                _title(f"Parity of particle {n}")
+            plt.tight_layout()
+
+    
     if "entropy_tot" in draw or "entropy" in draw:
         newfig()
         plt.plot(tlist, res["entropy"])
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$S(t)$")
+        _xlabel(r"$Jt$")
+        _ylabel(r"$S(t)$")
         if titles==True:
-            plt.title(r"Von Neumman entropy of $\rho$")
+            _title(r"Von Neumman entropy of $\rho$")
+        plt.tight_layout()
 	
 	
     if "entropy_rho1" in draw:
         newfig()
         plt.plot(tlist, res["entropy_rho1"])
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$S_1(t)$")
+        _xlabel(r"$Jt$")
+        _ylabel(r"$\mathcal{E}(t)$")
         if titles==True:
-            plt.title(r"Von Neumman entropy of $\rho_1$")
+            _title(r"Von Neumman entropy of $\rho_1$")
         if "average_entanglement" in draw:
-            plt.text(0.85, 0.15, rf"$L={L}$"+"\n"+r"$k=0.5J$",  transform=plt.gca().transAxes, fontsize=10, verticalalignment='top',
+            plt.text(0.8, 0.15, rf"$L={L}$",  transform=plt.gca().transAxes, fontsize = fs["text"], verticalalignment='top',
                      bbox=dict(boxstyle='round', facecolor='white', alpha=0.8))
+        plt.tight_layout()
+
+    if "entropy_rho2" in draw:
+        newfig()
+        plt.plot(tlist, res["entropy_rho1"])
+        _xlabel(r"$Jt$")
+        _ylabel(r"$S(\rho_2)$")
+        if titles==True:
+            _title(r"Von Neumman entropy of $\rho_2$")
+        plt.tight_layout()
 	
 	
     if "bosonicness" in draw and "bosonicness" in res:
         newfig()
-        #bosonicness = [0.5*(1+p) for p in res["p_exc"]]
         bosonicness = res["bosonicness"]
         plt.plot(tlist, bosonicness)
         plt.ylim([-0.05,1.05])
-        plt.xlabel(r"$Jt$")
-        plt.ylabel("Bosonicness")
+        _xlabel(r"$Jt$")
+        _ylabel("Bosonicness")
         if titles==True:
-            plt.title(r"Bosonicness: $\frac{1}{2}(1+P_{12})$")
+            _title(r"Bosonicness: $\frac{1}{2}(1+P_{12})$")
+        plt.tight_layout()
             
 	
 	
@@ -396,27 +489,30 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
         plt.plot(tlist, res["boson_sub"], 'r')
         plt.plot(tlist, res["fermion_sub"], 'b')
         plt.plot(tlist, res["immanon_sub"], 'g')
-        plt.xlabel(r"$Jt$")
-        plt.ylabel("Probability")
-        plt.legend(["boson", "fermion", "(2,1)-immanon"])
+        _xlabel(r"$Jt$")
+        _ylabel("Probability")
+        _legend(["boson", "fermion", "(2,1)-immanon"], loc=[0.55,0.6])
+        plt.tight_layout()
 		
 	
     if "center_current" in draw:
         newfig()
         plt.plot(tlist, res["ct_current"])
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$j_c$")
+        _xlabel(r"$Jt$")
+        _ylabel(r"$j_c$")
         if titles==True:
-            plt.title("Current from the central site")
+            _title("Current from the central site")
+        plt.tight_layout()
 	
 	
     if "center_current_var" in draw:
         newfig()
         plt.plot(tlist, res["ct_current_var"])
         if titles==True:
-            plt.title("Variance of the current from the central site")
-        plt.xlabel(r"$Jt$")
-        plt.ylabel(r"$\langle j_c\rangle^2 - \langle j_c^2\rangle$")
+            _title("Variance of the current from the central site")
+        _xlabel(r"$Jt$")
+        _ylabel(r"$\langle j_c\rangle^2 - \langle j_c^2\rangle$")
+        plt.tight_layout()
 	
 
     #Site occupation histogram
@@ -438,12 +534,13 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
     if N==2 and "two_sites_matrix" in draw:
         prob_matrix = res["two_sites_matrix"]
         fig = newfig()
-        
-        ax = two_particles_matrix(L, tlist, prob_matrix, fig)
-        ax.set_xlabel('Particle 2 site')
-        ax.set_ylabel('Particle 1 site')
+
+        ax = two_particles_matrix(L, tlist, prob_matrix, fig, fs)
+        plt.sca(ax)
+        _xlabel('Particle 2 site')
+        _ylabel('Particle 1 site')
         if titles==True:
-            ax.set_title('Two-Particle Site Occupation Probability')
+            _title('Two-Particle Site Occupation Probability')
 
 
     
@@ -452,11 +549,12 @@ def plots(tlist, res, N, L, probed_n=None, draw=None, titles=True, figure_positi
     if N==2 and "two_eigen_matrix" in draw:
         prob_matrix = res["two_eigen_matrix"]
         fig = newfig()
-        ax = two_particles_matrix(L, tlist, prob_matrix, fig)
-        ax.set_xlabel('Particle 2 eigenstate')
-        ax.set_ylabel('Particle 1 eigenstate')
+        ax = two_particles_matrix(L, tlist, prob_matrix, fig, fs)
+        plt.sca(ax)
+        _xlabel('Particle 2 eigenstate')
+        _ylabel('Particle 1 eigenstate')
         if titles==True:
-            ax.set_title('Two-Particle Eigenstate Probability')
+            _title('Two-Particle Eigenstate Probability')
         
     
     return None
@@ -512,18 +610,29 @@ def occupation_histogram(L, tlist, prob, fig):
 
 
 ##Builds time-changing matrix of occupation of states for two particles, including eigenstates and site Fock states
-def two_particles_matrix(L, tlist, prob_matrix, fig):
+def two_particles_matrix(L, tlist, prob_matrix, fig, fs = None):
         N_times = len(tlist)
         dt = tlist[1]-tlist[0]
-		
+
+        if fs is None:
+            fs = {"title": 18, "axes": 14, "ticks": 12, "legend": 12, "text": 12, "cbar": 12}
+
+        bottom = -0.08*(fs["axes"]/14)   #Adjusts bottom of the figure so that slider does not overlap with axis labels
+        fig.subplots_adjust(bottom=bottom)
 
 
         #Create figure and first image
         ax = fig.add_subplot(111)
         plt.subplots_adjust(bottom=0.25)  # leave space for slider
         im = ax.imshow(prob_matrix[0], origin='lower', cmap='summer', interpolation='nearest')
-        cbar = plt.colorbar(im, ax=ax, label='Probability')
-        text_time = ax.text(L+1, -1.5, f't = {tlist[0]:.1f}', ha='right', va='bottom')
+
+        #Colorbar
+        cbar = fig.colorbar(im, ax=ax)
+        cbar.set_label("Probability", fontsize=fs.get("cbar", fs["axes"]))
+        cbar.ax.tick_params(labelsize=fs["ticks"])
+
+        #Time text
+        text_time = ax.text(1.22, -0.18, f't = {tlist[0]:.1f}', transform=ax.transAxes, ha='right', va='bottom', fontsize=fs["text"])
 
         #Modifying the ticks on axis x and y so that they go from 1 to L
         ax.set_xticks(np.arange(L))
@@ -536,10 +645,11 @@ def two_particles_matrix(L, tlist, prob_matrix, fig):
         texts = []
         for i in range(L):
             for j in range(L):
-                txt = ax.text(j, i, f'{prob_matrix[0, i, j]:.3f}', ha='center', va='center', color='black', fontsize=8)
+                txt = ax.text(j, i, f'{prob_matrix[0, i, j]:.3f}', ha='center', va='center', color='black', fontsize=9)
                 texts.append(txt)
 
         #Slider setup
+        slider_bottom = - 0.08 * (fs["axes"]/14)   #scales with axes font size
         ax_slider = plt.axes([0.2, 0.1, 0.6, 0.03])  # [left, bottom, width, height]
         slider = Slider(ax_slider, 'Time index', 0, N_times-1, valinit=0, valstep=dt)
 

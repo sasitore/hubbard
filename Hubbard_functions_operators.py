@@ -6,6 +6,34 @@ import numpy as np
 import matplotlib.pyplot as plt
 import itertools
 
+
+
+#Dealing with N particles
+##Multi-particle tensor: it builds sum of an operator A over all particles
+def multipart_tensor(op: Qobj, L: int, N: int, order=1, group_size=None):
+	"""op: Qobj, single-particle operator to distribute in the particle slots
+	L: int, number of sites
+	N: int, number of particles
+	order: int, how many times does the operator show up in each tensor product (ex. 2 in a 2-particle potential, 1 in kinetic energy)
+	"""
+	
+	#Notice: Qutip can sum a tensor to 0, without needing redefinitions
+	tot = 0
+	
+	#Applying the operator op order times, and the identity (N-order) times
+	I = qeye(L)
+	for idx_tuple in itertools.combinations(range(N), order):
+		ops = [qeye(L)]*N
+		for j in idx_tuple:
+			ops[j] = op
+		#Adding each new combination to the sum
+		tot += tensor(*ops)
+	
+	return tot
+
+
+
+
 #Eigenstates and eigenvalues
 ##Non-interacting one-particle eigenstates
 def eigenstates0(L):
@@ -119,7 +147,25 @@ def von_neumann_entropy_rho1(t, psi):
         rho = ket2dm(psi)
     else:
         rho=psi
-    rho1 = rho.ptrace(0)  # Partial trace over the second subsystem
+    rho1 = rho.ptrace(0)  # Partial trace to obtain the first subsystem
+
+    eigvals = rho1.eigenenergies()  # Eigenvalues of reduced density matrix
+    
+    # Filter out tiny negative or zero eigenvalues due to numerical noise
+    eigvals = np.real_if_close(eigvals)
+    eigvals = np.clip(eigvals, 0, 1)  # ensure within [0,1]
+    eigvals = eigvals[eigvals > 1e-12]  # remove too-small values to avoid log(0)
+
+    entropy = -np.sum(eigvals * np.log2(eigvals))
+    
+    return entropy
+
+def von_neumann_entropy_rho2(t, psi):
+    if isket(psi):
+        rho = ket2dm(psi)
+    else:
+        rho=psi
+    rho1 = rho.ptrace(1)  # Partial trace over the aecond subsystem
 
     eigvals = rho1.eigenenergies()  # Eigenvalues of reduced density matrix
     
@@ -185,7 +231,7 @@ def var_op(op):
 def one_site_V(site, v0, L):
     V = np.zeros(L)
     V[site] = v0
-    return Qobj(np.diag(U))
+    return Qobj(np.diag(V))
 
 def zero_V(L):
     return Qobj(np.zeros((L,L)))
@@ -229,6 +275,37 @@ def sites_measurement(sites: int or tuple, gamma, L, N):
     return multipart_tensor(op_1part, L, N)
 
 
+#SITES MEASUREMENT that only checks if there is at least 1 particle in the site(s)
+def sites_measurement_nonumber(sites: int or tuple, gamma, L, N):
+    #sites can be a single site (int) or a tuple of sites (many sites probed with the same operator)
+    #The following part makes sites a np.array, whether it is a tuple or a scalar
+    if np.isscalar(sites):
+        sites = np.array([sites])
+    else:
+        sites = np.array(sites)
+
+    #If gamma is scalar -> same gamma for all probed sites; otherwise, one gamma per each site
+    if np.isscalar(gamma):
+        gamma = np.full(len(sites), float(gamma))
+    else:
+        gamma = np.array(gamma, dtype=float)
+        if len(gamma) != len(sites):
+            raise ValueError(f"gamma and sites must have the same length, "
+                f"but given gamma has length {len(gamma)} vs {len(sites)} sites")
+
+
+    diag = np.zeros(L, dtype=float)
+    diag[sites] = np.sqrt(gamma)
+    op_1part = qdiags(diag, 0).to('csr')     # sparse diagonal, fastest; csr converts to a faster, more sparse format
+
+    sc_ops = multipart_tensor(op_1part, L, N, order=N)
+    for n in range(N-1):
+        sc_ops = sc_ops - multipart_tensor(op_1part, L, N, order=n)
+    
+    return sc_ops
+    
+
+
 
 
 
@@ -245,26 +322,5 @@ def antiparity(L,N):
 
 
 
-#Dealing with N particles
-##Multi-particle tensor: it builds sum of an operator A over all particles
-def multipart_tensor(op: Qobj, L: int, N: int, order=1, group_size=None):
-	"""op: Qobj, single-particle operator to distribute in the particle slots
-	L: int, number of sites
-	N: int, number of particles
-	order: int, how many times does the operator show up in each tensor product (ex. 2 in a 2-particle potential, 1 in kinetic energy)
-	"""
-	
-	#Notice: Qutip can sum a tensor to 0, without needing redefinitions
-	tot = 0
-	
-	#Applying the operator op order times, and the identity (N-order) times
-	I = qeye(L)
-	for idx_tuple in itertools.combinations(range(N), order):
-		ops = [qeye(L)]*N
-		for j in idx_tuple:
-			ops[j] = op
-		#Adding each new combination to the sum
-		tot += tensor(*ops)
-	
-	return tot
+
 	
